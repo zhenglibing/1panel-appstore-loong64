@@ -12,7 +12,7 @@
 |---|---|
 | 1Panel core + agent（loong64 静态二进制） | ✅ 编译部署成功，**源码零修改** |
 | 面板服务（systemd 双服务开机自启） | ✅ active，Windows HTTP 200 |
-| 面板地址 | `http://<设备IP>:10086/（入口已隐去）`（lingke / （密码已隐去））。设备 IP 随网络变化：公司有线 `<设备IP>`、家里无线 `<设备IP>`（（WiFi-SSID已隐去））——换了网络以路由器后台或 `ip a` 为准 |
+| 面板地址 | `http://<设备IP>:10086/<安全入口>`（凭据见本地访问地址清单）。设备 IP 随网络变化：公司有线 `<设备IP公司网段>`、家里无线 `<设备IP家庭网段>`（<家庭WiFi>）——换了网络以路由器后台或 `ip a` 为准 |
 | 应用商店（官方源，268 个应用） | ✅ CDN 同步正常（无需 GitHub） |
 | 商店装应用（Redis/MySQL/PostgreSQL/nginx…） | ✅ 镜像映射层实测闭环：商店装 Redis 8.10.3 → 自动改写 lcr redis:7.4.1 → 容器运行可访问（2026-11-06 用户验收） |
 | 网站/建站模块（OpenResty） | ✅ **已打通**：自建 loong64 镜像（17 轮迭代，含 WAF/brotli/lsqlite3）→ 本地 registry → 商店安装 → WAF 2.0 加载 → 静态站建站闭环（2026-11-06 用户验收，见 §8） |
@@ -117,13 +117,13 @@ tar czf dist/1panel-v2.4.2-linux-loong64.tar.gz -C dist/staging 1panel-v2.4.2-li
 
 ```bash
 # Windows → 设备 传包（有线 2.5G 链路 58M 约 9 秒）
-python ssh_exec.py --host <设备IP> --put dist/1panel-v2.4.2-linux-loong64.tar.gz /home/lingke/
+python ssh_exec.py --host <设备IP公司网段> --put dist/1panel-v2.4.2-linux-loong64.tar.gz /home/lingke/
 
 # 设备上：校验 → 解包 → 免交互安装
 sha256sum 1panel-v2.4.2-linux-loong64.tar.gz   # 对照本地记录
 tar xzf 1panel-v2.4.2-linux-loong64.tar.gz -C /tmp/ && cd /tmp/1panel-v2.4.2-linux-loong64
 PANEL_PASSWORD='你的密码' sudo bash install.sh --non-interactive --lang zh \
-    --port 10086 --entrance （入口已隐去） --username lingke \
+    --port 10086 --entrance <安全入口> --username <用户名> \
     --password '你的密码' --install-docker n
 ```
 
@@ -205,7 +205,7 @@ docker push 127.0.0.1:5000/loong/openresty:1.31.8.1-2-1-noble
 
 ### 8.3 商店安装与建站闭环（2026-11-06 用户验收 ✅）
 
-商店装 OpenResty（默认参数）→ 映射层改写为本地 registry 镜像秒拉 → 容器运行 WAF 加载 → 网站模块创建静态站 test01 → `curl -H 'Host: test01' http://127.0.0.1/` 返回 200 默认页。**注意**：浏览器访问用真实域名或 hosts 解析（`<设备IP> test01`）；直接用 IP 访问 Host 不匹配会落 nginx 默认 404，属虚拟主机正常行为。
+商店装 OpenResty（默认参数）→ 映射层改写为本地 registry 镜像秒拉 → 容器运行 WAF 加载 → 网站模块创建静态站 test01 → `curl -H 'Host: test01' http://127.0.0.1/` 返回 200 默认页。**注意**：浏览器访问用真实域名或 hosts 解析（`<设备IP公司网段> test01`）；直接用 IP 访问 Host 不匹配会落 nginx 默认 404，属虚拟主机正常行为。
 
 ### 8.4 本地 registry
 
@@ -222,7 +222,7 @@ docker run -d --name loong-registry --restart always -p 127.0.0.1:5000:5000 \
   # 公司有线 / 家里无线分别执行（连接名用 nmcli con show 查）
   sudo nmcli con mod '有线连接 1'    +ipv4.dns '223.5.5.5 119.29.29.29' ipv4.ignore-auto-dns no
   sudo nmcli con mod 'WONGOING_3-5G' +ipv4.dns '223.5.5.5 119.29.29.29' ipv4.ignore-auto-dns no
-  sudo nmcli con mod '（WiFi-SSID已隐去）' +ipv4.dns '223.5.5.5 119.29.29.29' ipv4.ignore-auto-dns no   # 2026-11-06 家里已配
+  sudo nmcli con mod '<家庭WiFi>' +ipv4.dns '223.5.5.5 119.29.29.29' ipv4.ignore-auto-dns no   # 2026-11-06 家里已配
   ```
 - 商店同步无需任何配置：社区版自动走 `apps-assets.fit2cloud.com`（国内 CDN，实测直连）
 
@@ -384,7 +384,7 @@ sudo firewall-cmd --permanent --remove-port=10086/tcp && sudo firewall-cmd --rel
 **波次十八（2026-11-09）：WordPress 全栈金丝雀——PHP 运行时/建站/数据库三链条真枪实弹验证——agent/补丁不变（v25 / v18），商店可用计数不变 120/265（WordPress 为文件部署非商店 app）。**
 
 - **离线商店装数据库（缓存别名 trick，㊾）**：商店 mysql 应用当前版本 8.4.13 → 映射目标 lcr mysql:8.4.13（lcr 宕机拉不了）→ 设备缓存有 lcr mysql:8.4.3 → **`docker tag` 给缓存镜像打上商店要的 tag**，compose up pull_policy=missing 本地命中零拉取，1Panel-mysql 容器 mysqld 8.4.3 loong64 正常服务（面板 API `POST /apps/install` 全自动）。此 trick 适用于"商店版本号与本地缓存版本号同谱系差补丁"的场景——比升级缓存镜像省事得多。API 装的 MySQL 不自动建库（波次十二已知），`docker exec <mysql容器> mysql -uroot -p... -e "CREATE DATABASE ..."` 手动建。
-- **无域名访问建站（㊿）**：PC hosts 无权限写入且 DNS 被 TUN 劫持（wp16.site 解析到 198.18.x 假 IP）→ 给网站**加 `<设备IP>:8081` 域名**（`POST /websites/domains {websiteID, domains:[{domain,port,ssl}]}`），openresty 多监听一块，firewall-cmd 放行 8081 → 浏览器直接 `http://IP:8081/` 访问。WordPress 安装向导把 siteurl 写成了丢端口的 `http://<设备IP>`——手动 `UPDATE wp_options SET option_value='http://IP:8081' WHERE option_name IN ('siteurl','home')` 修正。
+- **无域名访问建站（㊿）**：PC hosts 无权限写入且 DNS 被 TUN 劫持（wp16.site 解析到 198.18.x 假 IP）→ 给网站**加 `<设备IP家庭网段>:8081` 域名**（`POST /websites/domains {websiteID, domains:[{domain,port,ssl}]}`），openresty 多监听一块，firewall-cmd 放行 8081 → 浏览器直接 `http://IP:8081/` 访问。WordPress 安装向导把 siteurl 写成了丢端口的 `http://<设备IP家庭网段>`——手动 `UPDATE wp_options SET option_value='http://IP:8081' WHERE option_name IN ('siteurl','home')` 修正。
 - **全栈链路实证**：wp16 网站（type=runtime 绑 php8427）→ WordPress latest-zh_CN 解压进站点目录（**`.user.ini` 带 chattr +i 不可变属性，chown -R 会失败——排除后单独处理**）→ 浏览器安装向导四步（语言→DB 表单→wp-config 自动写入（站点目录 uid1000 可写，向导自己能建配置文件）→站点信息）→ **PHP 容器经容器名直连 MySQL 容器**（1panel-network DNS，root/密码面板参数注入）→ 前台主题/首篇文章完整渲染、**wp-admin 仪表盘完整加载**（WordPress 7.1.4 最新版）。表单 JS 提交注意：input[name=submit] 会遮蔽 form.submit()，用 `HTMLFormElement.prototype.submit.call(form)`。
 - **金丝雀意义**：波次十六/十七验证的是运行时机器本身（demo 级），本波次证明同一套机器能承载**生产级真实 PHP 应用**（WordPress = PHP+MySQL+重写+session+上传全特性）——龙芯设备上 1Panel 建站生态从"能装"升级到"能用"。
 
@@ -402,12 +402,12 @@ sudo firewall-cmd --permanent --remove-port=10086/tcp && sudo firewall-cmd --rel
 - **keydb 定论（VAR 最后一项待评估关闭）**：不构建——生态位已被 valkey 覆盖（Redis 兼容 fork，mega216 已入库 9.0.7），eqalpha/keydb 的 `${ARCH}` 枚举无 loong64。**VAR 层 14 项全部处置完毕**：5 闭环（php8/go/node/python/java）+ dotnet/php F + php5/7 屏蔽 + forgejo/neko/openlist 参数自填 + keydb 不构建（valkey 覆盖）+ vllm D 候选。
 - **资产保护备份（新流程）**：`tar -C / -czf backup_port_<date>.tar.gz var/lib/docker/volumes opt/1panel/{db,www,runtime,apps,resource,log}`（设备端 nohup 后台）→ SFTP 拉回 PC。覆盖：全部数据卷（14G，含 MySQL/PG/wikijs/wp16 用户数据）+ 面板库 + 站点目录 + 运行时配置 + 商店包缓存。**定位：registry 镜像本身可由 PC 侧 pipeline/构建上下文全量重建，真正的不可再生资产 = 数据卷 + 面板库**。lcr 长宕期 + 单机 NVMe 环境，异地备份是最后的保险。
 
-**波次二十一（2026-11-09~10，PC 侧 + 设备半场——设备经外网映射 （公网运维隧道·地址端口已隐去） 远程执行）：上游拒收后的自维护体系落地。**
+**波次二十一（2026-11-09~10，PC 侧 + 设备半场——设备经外网映射 <公网隧道>:322 远程执行）：上游拒收后的自维护体系落地。**
 
 - **路线 A ✅**：`loong64-support` 分支 3 commits（基线 v2.4.2 tag 832d367）——①`feat(appstore): add loong64 image mapping layer`（1594243，映射层 114 规则+20 拦截+3 调用点）②`feat(appstore): keep php8 runtime syncable on loong64`（53b685c）③`feat(appstore): allow overriding app-store source URL via config`（aaff79f，`base.app_repo_url` 覆盖 `AppRepoURL()` 版本写死值）。**已 push fork**（公司网络 GitHub 可达；家里网络此前 TLS 抽风）。agent **v26** 交叉编译（77.6MB，sha256 d2001b74…；字面量验证：`app_repo_url` 新增 + php8 两字面量继承）。补丁 **v19** = git diff 生成（7 文件 665+），pristine apply-check PASS。
 - **路线 B 工具链 ✅（PC 侧）**：`phase2/mega216/store_loong_build.py`——规则表**直接解析自 `app_loong64.go`**（单一事实源：110 repo + 4 base + 20 blocked），CDN（带浏览器 UA，403=UA 过滤）全量下载 268 应用 → **双路改写**：tar.gz 包内 `*.yml` image + 散装 `docker-compose.yml`（`{IMAGE_RE}` 行级重写，与 Go 端 mapLoong64Image 1:1 移植）→ 重打 tar.gz（保留原条目 `{key}/` 前缀布局）→ 自描述 `1panel.json.zip`（顶层 lastModified=20261109 触发一次重同步）+ `1panel.json.version.txt`。产物 `store_loong_mirror/`。
 - **关键机制发现（决定自建源形态）**：**安装路径拉的是整包 tar.gz**（`{base}/{mode}/1panel/{key}/{ver}/{key}-{ver}.tar.gz`，同步期仅记录 DownloadUrl、安装期下载解压到 appResourceDir）——散装 compose 只是 `getRemoteCompose` 兜底路径；**自建源必须改写 tar.gz 内部的 compose**，只改散装 yml 是无效功。1panel.json 结构：应用键在 `apps[].id`（无 appProperty 键）、icon 是绝对 CDN URL（图标仍走 CDN，缓存后离线无碍）、无 extra 键（最低版本门禁天然跳过）。
-- **设备半场 ✅（2026-11-10，外网 SSH （公网运维隧道·地址端口已隐去））**：门禁单测 PASS → agent v26 上位 active → nginx 容器（lcr nginx:1.28.0，127.0.0.1:8082 只读挂载 /opt/loong-store）托管，`curl /dev/1panel.json.version.txt`=20261109 → **外置 `/opt/1panel/conf/app.yaml`**（见下）启用 `app_repo_url: http://127.0.0.1:8082` → agent 日志证实 `download file from http://127.0.0.1:8082/dev/1panel.json.zip`、268 应用 detail 同步完成 → **E2E 真装 memcached 1.6.22**：面板 API 提交 → 镜像站访问日志见 docker-compose.yml + memcached-1.6.22.tar.gz 拉取 → 改写 compose 生效 → **镜像 `lcr.loongnix.cn/library/memcached:1.6.21-alpine` 拉取成功 → 容器 Up、`stats` 功能验证通过**（install 状态 Running）；已装应用（openresty/ddns-go/registry/演示容器）全部无损。
+- **设备半场 ✅（2026-11-10，外网 SSH <公网隧道>:322）**：门禁单测 PASS → agent v26 上位 active → nginx 容器（lcr nginx:1.28.0，127.0.0.1:8082 只读挂载 /opt/loong-store）托管，`curl /dev/1panel.json.version.txt`=20261109 → **外置 `/opt/1panel/conf/app.yaml`**（见下）启用 `app_repo_url: http://127.0.0.1:8082` → agent 日志证实 `download file from http://127.0.0.1:8082/dev/1panel.json.zip`、268 应用 detail 同步完成 → **E2E 真装 memcached 1.6.22**：面板 API 提交 → 镜像站访问日志见 docker-compose.yml + memcached-1.6.22.tar.gz 拉取 → 改写 compose 生效 → **镜像 `lcr.loongnix.cn/library/memcached:1.6.21-alpine` 拉取成功 → 容器 Up、`stats` 功能验证通过**（install 状态 Running）；已装应用（openresty/ddns-go/registry/演示容器）全部无损。
 - **【51】新机制：agent 配置是嵌入式的**——agent 把 `agent/cmd/server/conf/app.yaml` **go:embed 进二进制**（mode=dev），仅当外部 `/opt/1panel/conf/app.yaml` 存在时才读外置文件且**整体替换**（文件名必须是 `app.yaml` 不是 `app.yml`；外置文件必须带完整 base+log 段，install_dir/port 由 initBaseInfo 从节点信息覆写）。此前 runbook 写的 `/opt/1panel/conf/app.yml` 是想当然——v2.4.2 agent 设备上根本没有该文件。
 - **【52】新坑：上游包占位文件 × SDK 严格解压器**——上游 CDN 包 **1018/1021** 带版本路径 **0 字节占位文件条目**（如 `memcached/1.6.22`，真文件在其下），且无目录条目；v2.4.2 `extractArchiveWithSDK` 严格校验（文件条目遇已存在目录→拒、文件阻塞自身父目录→拒）→ 装不上（干净状态也一样炸，属上游现行包形态与 v2.4.2 解压器的组合缺陷）。**镜像侧修复**：`w21_fix_tars.py` 全量规范化（删占位文件条目 + 补显式目录条目），builder 重打包逻辑同步内置；规范化后**旧源残留目录自愈**（`ensureArchiveDirectory` 对已存在目录放行、文件条目覆盖走 os.Remove），无需手工清缓存。权威总包重打：`store_loong_mirror.tgz` 378.9MB **a8b7d143…**（取代 9c68546e…）。
 - **【53】新机制：安装 URL 由 baseRemoteUrl 重建**——同步代码 `processOneApp` 用 `{AppRepoURL}/{mode}/1panel/{key}/{ver}/{key}-{ver}.tar.gz` **重建** DownloadUrl 入库，1panel.json 里的 fit2cloud 绝对 downloadUrl **不被采用** → 商店源覆盖 3 行改动即可全链路生效，无需改写索引 URL。
